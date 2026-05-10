@@ -1,10 +1,3 @@
-/**
- * Usart.c
- *
- *  Created on: Wed May 24 2023
- *  Author    : Abdullah Darwish
- */
-
 #include "stm32f401xe.h"
 #include "Usart.h"
 #include "Gpio.h"
