@@ -3,6 +3,7 @@
 #include "Gpio.h"
 #include "RingBuffer.h"
 #include "Std_Types.h"
+#include <stddef.h>
 
 static RingBufferType usart1_rx_ring;
 
