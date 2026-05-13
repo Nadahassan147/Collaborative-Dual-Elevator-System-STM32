@@ -1,3 +1,22 @@
+/*
+ * Spi.c  –  Full-Duplex SPI1 driver for the Dual-Elevator IPC link
+ *
+ * STM32F401xE @ 16 MHz HSI
+ *
+ * Pin assignments (SPI1):
+ *   PA4  – CS    (Master drives LOW; Slave monitors via EXTI or GPIO poll)
+ *   PB3  – SCK   (AF5)
+ *   PB4  – MISO  (AF5)
+ *   PB5  – MOSI  (AF5)
+ *
+ * Slave non-blocking strategy:
+ *   - SPI1 RXNE interrupt fires after each byte received by the Slave.
+ *   - A 8-byte state machine assembles the incoming frame.
+ *   - The outgoing frame is pre-loaded into the TX shift register before
+ *     the Master drives the first clock edge (Spi_SlavePreload).
+ *   - A volatile flag (g_slave_rx_ready) tells the main loop new data arrived.
+ */
+
 #include "stm32f401xe.h"
 #include "Spi.h"
 #include "Gpio.h"
@@ -75,6 +94,8 @@ void Spi1_Init(uint8 MasterSlave, uint8 ClkPol, uint8 ClkPhase) {
     Gpio_SetAF(GPIO_B, 3, GPIO_AF5);
     Gpio_SetAF(GPIO_B, 4, GPIO_AF5);
     Gpio_SetAF(GPIO_B, 5, GPIO_AF5);
+
+
 
     /* ── CS pin ─────────────────────────────────────────────────────── */
     if (MasterSlave == SPI_MASTER) {
@@ -181,6 +202,7 @@ void Spi_SlavePreload(const SpiPacket *txPkt) {
     g_slave_tx_idx = 0;
     /* Pre-stuff first byte into DR */
     SPI1->DR = g_slave_tx_buf[0];
+    SPI1->CR2 |= SPI_CR2_TXEIE;
     __enable_irq();
 }
 

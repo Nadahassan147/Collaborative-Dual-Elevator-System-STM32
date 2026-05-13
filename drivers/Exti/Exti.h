@@ -26,6 +26,7 @@
 #define EXTI_PORT_B     1U
 #define EXTI_PORT_C     2U
 #define EXTI_PORT_D     3U
+#define EXTI_PORT_E     4U
 
 /*EdgeType*/
 #define EXTI_EDGE_RISING     0U
