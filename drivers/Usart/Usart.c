@@ -3,39 +3,40 @@
 #include "Gpio.h"
 #include "RingBuffer.h"
 #include "Std_Types.h"
+#include <stddef.h>
 
 static RingBufferType usart1_rx_ring;
 
 void Usart1_Init(void) {
     Gpio_Init(GPIO_A, 9, GPIO_AF, GPIO_PUSH_PULL);
     Gpio_Init(GPIO_A, 10, GPIO_AF, GPIO_PUSH_PULL);
-
+    
     Gpio_SetAF(GPIO_A, 9, GPIO_AF7);
     Gpio_SetAF(GPIO_A, 10, GPIO_AF7);
 
-
+    
     USART1->CR1 &= ~(1 << USART_CR1_M_Pos); // 8-bit word length
 
     USART1->CR2 &= ~(USART_CR2_STOP_Msk); // 1-stop bit at the end
 
     USART1->CR1 &= ~(1 << USART_CR1_OVER8_Pos); // 16 over sampling
 
-    USART1->BRR = 0x683;
+    USART1->BRR = 0x683; // Baud Rate 9600
 
     /* Enable Transmission block */
     USART1->CR1 |= (1 << USART_CR1_TE_Pos);
 
     // /* Enable Receive block */
     USART1->CR1 |= (1 << USART_CR1_RE_Pos);
-
-
+    
+    
     // RB_Init(&usart1_rx_ring);
-
+    
     // // Enable RX Not Empty interrupt
     // USART1->CR1 |= USART_CR1_RXNEIE;
-
+    
     // Nvic_EnableIrq(USART1_IRQn);
-
+    
     /* Enable USART1 */
     USART1->CR1 |= (1 << USART_CR1_UE_Pos);
 }
@@ -61,13 +62,6 @@ void Usart1_TransmitString(const char *Str) {
     }
 }
 
-void Usart1_HandleDMA(void) {
-    /* DMA completion hook for USART1 transfers.
-     * The DMA interrupt path expects this symbol even when the project does
-     * not yet attach UART-specific DMA processing here.
-     */
-}
-
 uint8 Usart1_ReceiveByte(void) {
     while (!(USART1->SR & USART_SR_RXNE_Msk));
     return USART1->DR;
@@ -88,10 +82,10 @@ uint8 Usart1_GetByte(uint8 *data) {
  * Returns NULL if no full line is available.
  * The caller must ensure buffer has at least maxLen bytes.
  */
-static volatile uint32 idx = 0;
+static uint32 idx = 0;
 char* Usart1_ReadLine(char *buffer, uint32 maxLen) {
     uint8 ch;
-
+    
     // Peek until newline or buffer would overflow
     while (RB_Available(&usart1_rx_ring) > 0) {
         ch = RB_Peek(&usart1_rx_ring);

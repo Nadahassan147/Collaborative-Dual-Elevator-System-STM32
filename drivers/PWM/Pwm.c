@@ -1,7 +1,6 @@
-
 #include "Pwm.h"
 #include "Timer_Private.h"   /* TimerType struct + base addresses */
-#include "Bit_Math.h"
+#include "Bit_Operation.h"
 #include "Timer.h"
 
 static uint32 Pwm_BaseAddresses[4] = {TIM2_BASE_ADDR, TIM3_BASE_ADDR, TIM4_BASE_ADDR,TIM5_BASE_ADDR};
@@ -78,7 +77,7 @@ void Pwm_Stop(uint8 TimerId, uint8 Channel) {
     TimerType *tim = ( TimerType *)Pwm_BaseAddresses[TimerId - TIMER2];
 
     /* Disable channel output */
-    CLEAR_BIT(tim->CCER, (Channel - 1) * 4);
+    CLR_BIT(tim->CCER, (Channel - 1) * 4);
 
-    CLEAR_BIT(tim->CR1, CR1_CEN);
+    CLR_BIT(tim->CR1, CR1_CEN);
 }
