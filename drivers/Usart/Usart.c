@@ -1,4 +1,3 @@
-
 #include "stm32f401xe.h"
 #include "Usart.h"
 #include "Gpio.h"
@@ -89,7 +88,7 @@ uint8 Usart1_GetByte(uint8 *data) {
  * Returns NULL if no full line is available.
  * The caller must ensure buffer has at least maxLen bytes.
  */
-static uint32 idx = 0;
+static volatile uint32 idx = 0;
 char* Usart1_ReadLine(char *buffer, uint32 maxLen) {
     uint8 ch;
 

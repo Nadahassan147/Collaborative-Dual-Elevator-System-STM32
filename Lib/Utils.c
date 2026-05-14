@@ -1,10 +1,4 @@
-﻿/**
- * Utils.c
- *
- * Created on: 2026-04-12
- * Author    : AbdallahDarwish
- */
-
+﻿
 #include "Utils.h"
 
 

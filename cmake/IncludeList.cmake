@@ -7,6 +7,7 @@ set(INCLUDE_LIST ${INCLUDE_LIST}
         ${PROJECT_PATH}/drivers/Gpio
         ${PROJECT_PATH}/include
         ${PROJECT_PATH}/Lib
+        ${PROJECT_PATH}/App
         ${PROJECT_PATH}/drivers/Nvic
         ${PROJECT_PATH}/drivers/Pwm
         ${PROJECT_PATH}/drivers/RCC
@@ -19,7 +20,6 @@ set(INCLUDE_LIST ${INCLUDE_LIST}
         ${PROJECT_PATH}/App/Dispatch
         ${PROJECT_PATH}/drivers/IPC
         ${PROJECT_PATH}/App/Telemetry
-        ${PROJECT_PATH}/driver/DMA
 
 
 )

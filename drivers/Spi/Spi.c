@@ -4,6 +4,7 @@
 #include "stm32f401xe.h"
 #include "Gpio.h"
 #include "Spi.h"
+#include "Critical.h"
 
 /* --- Non-Blocking State Variables --- */
 static volatile uint8  *Master_TxBuf = 0;
@@ -19,8 +20,8 @@ static volatile uint8  slaveRxBuf[SPI_PACKET_LEN] = {0};
 static volatile uint8  slaveRxDone[SPI_PACKET_LEN] = {0};
 static volatile uint8  slaveTxIndex = 0;
 static volatile uint8  slaveRxIndex = 0;
-static          SpiCallback Slave_Callback = 0;
-static uint8 s_isMaster = 0U;
+static volatile SpiCallback Slave_Callback = 0;
+static volatile uint8 s_isMaster = 0U;
 
 /* --- Your Original Initialization --- */
 void Spi1_Init(uint8 MasterSlave, uint8 ClkPol, uint8 ClkPhase) {
@@ -107,7 +108,7 @@ uint8 Spi1_MasterTransferAsync(uint8 *txBuf, uint8 *rxBuf, uint8 len, SpiCallbac
 
 /* --- NEW: Slave Non-Blocking Functions --- */
 void Spi1_SlavePreload(uint8 *txBuf, uint8 len) {
-    __disable_irq();
+    uint32 saved = Enter_Critical();
     for (uint8 i = 0; i < len; i++) {
         slaveTxShadow[i] = txBuf[i];
     }
@@ -119,7 +120,7 @@ void Spi1_SlavePreload(uint8 *txBuf, uint8 len) {
 
     /* Enable TX interrupt to queue the rest */
     SPI1->CR2 |= SPI_CR2_TXEIE;
-    __enable_irq();
+    Exit_Critical(saved);
 }
 
 void Spi1_SlaveEnableRx(SpiCallback Callback) {
@@ -129,11 +130,11 @@ void Spi1_SlaveEnableRx(SpiCallback Callback) {
 }
 
 void Spi1_SlaveGetRxBuffer(uint8 *out) {
-    __disable_irq();
+    uint32 saved = Enter_Critical();
     for (uint8 i = 0; i < SPI_PACKET_LEN; i++) {
         out[i] = slaveRxDone[i];
     }
-    __enable_irq();
+    Exit_Critical(saved);
 }
 
 /* --- NEW: The Interrupt Service Routine --- */

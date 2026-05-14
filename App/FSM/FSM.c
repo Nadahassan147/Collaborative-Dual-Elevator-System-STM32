@@ -8,16 +8,17 @@
 #include "Pwm.h"
 #include "Timer.h"
 #include "Usart.h"
+#include "Critical.h"
 
 #define FSM_PWM_PSC   15U
 #define FSM_PWM_ARR   99U
-#define TELEMETRY_PERIOD_MS  500U
+#define TELEMETRY_PERIOD_MS  100U
 
 static volatile uint32 s_telemetryMs = 0U;
-static Elevator_t *s_elevPtr = (void*)0;
+static volatile Elevator_t *s_elevPtr = (void*)0;
 
 /* ---> NEW: Queue to track multiple destinations (0 is unused, 1-4 are floors) <--- */
-static volatile uint8 s_stops[5] = {0U, 0U, 0U, 0U, 0U}; 
+static volatile uint8 s_stops[5] = {0U, 0U, 0U, 0U, 0U};
 
 void FSM_DoorTimer_Trampoline(void);
 
@@ -181,6 +182,7 @@ void FSM_Update(Elevator_t *elev)
                     elev->state     = ELEV_DOORS_OPEN;
                     SetMotorSpeed(elev, SPEED_STOP);
                     StartDoorTimer();
+                    Usart1_TransmitString("DOORS OPEN\r\n");
                 }
             }
             else
@@ -196,10 +198,11 @@ void FSM_Update(Elevator_t *elev)
         {
             if (elev->flags.floorReachedFlag)
             {
-                __asm volatile ("CPSID I" ::: "memory");
-                uint8 reached = elev->flags.floorReachedValue;
+                uint8 reached;
+                uint32 saved = Enter_Critical();
+                reached = elev->flags.floorReachedValue;
                 elev->flags.floorReachedFlag = 0U;
-                __asm volatile ("CPSIE I" ::: "memory");
+                Exit_Critical(saved);
 
                 elev->current_floor = reached;
 
@@ -212,6 +215,7 @@ void FSM_Update(Elevator_t *elev)
                     elev->state = ELEV_DOORS_OPEN;
                     /* NOTE: We do NOT clear direction here, so IDLE knows to continue the sweep! */
                     StartDoorTimer();
+                    Usart1_TransmitString("DOORS OPEN\r\n");
                 }
                 else
                 {
@@ -246,19 +250,23 @@ void FSM_SetTarget(Elevator_t *elev, uint8 floor)
     if (elev->state == ELEV_EMERGENCY)      return;
 
     /* ---> Add stop to queue instead of overwriting current target <--- */
-    __asm volatile ("CPSID I" ::: "memory");
-    s_stops[floor] = 1U;
-    elev->flags.newTargetFlag = 1U; /* Triggers IDLE to re-evaluate */
-    __asm volatile ("CPSIE I" ::: "memory");
+    {
+        uint32 saved = Enter_Critical();
+        s_stops[floor] = 1U;
+        elev->flags.newTargetFlag = 1U; /* Triggers IDLE to re-evaluate */
+        Exit_Critical(saved);
+    }
 }
 
 void FSM_FloorReached(Elevator_t *elev, uint8 floor)
 {
-    __asm volatile ("CPSID I" ::: "memory");
-    elev->current_floor           = floor;
-    elev->flags.floorReachedValue = floor;
-    elev->flags.floorReachedFlag  = 1U;
-    __asm volatile ("CPSIE I" ::: "memory");
+    {
+        uint32 saved = Enter_Critical();
+        elev->current_floor           = floor;
+        elev->flags.floorReachedValue = floor;
+        elev->flags.floorReachedFlag  = 1U;
+        Exit_Critical(saved);
+    }
 }
 
 void FSM_EmergencyStop(Elevator_t *elev)
@@ -270,22 +278,24 @@ void FSM_EmergencyStop(Elevator_t *elev)
 
 void FSM_ClearEmergency(Elevator_t *elev)
 {
-    __asm volatile ("CPSID I" ::: "memory");
-    elev->flags.emergencyFlag = 0U;
-    elev->flags.newTargetFlag = 0U;
+    {
+        uint32 saved = Enter_Critical();
+        elev->flags.emergencyFlag = 0U;
+        elev->flags.newTargetFlag = 0U;
 
-    s_stops[1] = 0U; s_stops[2] = 0U; s_stops[3] = 0U; s_stops[4] = 0U;
+        s_stops[1] = 0U; s_stops[2] = 0U; s_stops[3] = 0U; s_stops[4] = 0U;
 
-    elev->state         = ELEV_IDLE;
-    elev->direction     = DIR_NONE;
-    elev->speed_percent = SPEED_STOP;
-    elev->target_floor  = elev->current_floor;
-    __asm volatile ("CPSIE I" ::: "memory");
+        elev->state         = ELEV_IDLE;
+        elev->direction     = DIR_NONE;
+        elev->speed_percent = SPEED_STOP;
+        elev->target_floor  = elev->current_floor;
+        Exit_Critical(saved);
+    }
 }
 
 void FSM_DoorTimerExpired(Elevator_t *elev)
 {
-    (void)elev; 
+    (void)elev;
     FSM_DoorTimer_Trampoline();
 }
 

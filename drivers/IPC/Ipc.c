@@ -1,13 +1,13 @@
 
-
 #include "Ipc.h"
+#include "Critical.h"
 
 /* ── Internal state ──────────────────────────────────────────────── */
 
-static RemoteState_t  s_remoteState;          /* last decoded state   */
-static uint8          s_commHealthy  = 0U;    /* 1 = healthy          */
-static uint32         s_missedTicks  = 0U;    /* timeout counter      */
-static uint8          s_pendingFloor = 0U;    /* IPC_SendTargetFloor  */
+static volatile RemoteState_t  s_remoteState;          /* last decoded state   */
+static volatile uint8          s_commHealthy  = 0U;    /* 1 = healthy          */
+static volatile uint32         s_missedTicks  = 0U;    /* timeout counter      */
+static volatile uint8          s_pendingFloor = 0U;    /* IPC_SendTargetFloor  */
 
 /* ── Helpers ─────────────────────────────────────────────────────── */
 
@@ -115,9 +115,9 @@ uint8 IPC_IsCommHealthy(void)
 
 void IPC_GetRemoteState(RemoteState_t *out)
 {
-    __asm volatile ("CPSID I" ::: "memory");
+    uint32 saved = Enter_Critical();
     *out = s_remoteState;
-    __asm volatile ("CPSIE I" ::: "memory");
+    Exit_Critical(saved);
 }
 
 void IPC_SendTargetFloor(uint8 floor)
@@ -128,9 +128,9 @@ void IPC_SendTargetFloor(uint8 floor)
 uint8 IPC_ConsumePendingFloor(void)
 {
     uint8 floor;
-    __asm volatile ("CPSID I" ::: "memory");
+    uint32 saved = Enter_Critical();
     floor          = s_pendingFloor;
     s_pendingFloor = 0U;
-    __asm volatile ("CPSIE I" ::: "memory");
+    Exit_Critical(saved);
     return floor;
 }

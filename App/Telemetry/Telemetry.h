@@ -3,7 +3,7 @@
 
 #include "Project.h"
 
-#define TELEMETRY_INTERVAL_MS  500U
+#define TELEMETRY_INTERVAL_MS  100U
 #define TELEMETRY_TIMER        TIMER5
 
 /*

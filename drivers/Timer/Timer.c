@@ -12,8 +12,8 @@ static uint32 Timer_BaseAddresses[NUM_OF_TIMERS] = {TIM2_BASE_ADDR, TIM3_BASE_AD
 /* NVIC IRQ numbers:  TIM2=28, TIM3=29, TIM4=30, TIM5=50 */
 static uint8 Timer_NvicIrq[NUM_OF_TIMERS] = {28, 29, 30, 50};
 
-static TimerCallback Timer_Callbacks[NUM_OF_TIMERS] = {0};
-static uint8         Timer_IsPeriodic[NUM_OF_TIMERS] = {0U, 0U, 0U, 0U};
+static volatile TimerCallback Timer_Callbacks[NUM_OF_TIMERS] = {0};
+static volatile uint8         Timer_IsPeriodic[NUM_OF_TIMERS] = {0U, 0U, 0U, 0U};
 
 static TimerType *Timer_GetPeripheral(uint8 TimerId) {
     return (TimerType *) Timer_BaseAddresses[TimerId - TIMER2];
