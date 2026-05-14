@@ -38,7 +38,7 @@ typedef struct {
 } HallCall;
 
 /* -----------------------------------------------------------------------
- * Single elevator descriptor (used by Master dispatcher)
+ * Single elevator descriptor (used by Master Scheduleer)
  * ----------------------------------------------------------------------- */
 typedef struct {
     ElevatorState state;
@@ -63,7 +63,7 @@ typedef struct {
 #define PWM_DUTY_SLOW  20U
 #define PWM_DUTY_FULL 100U
 
-/* Timer IDs for this project */
+/* Timer IDs for this elevator */
 #define TIM_SCHEDULER   TIMER2   /* 50 ms tick – SPI exchange + FSM */
 #define TIM_UART        TIMER3   /* 500 ms tick – UART telemetry   */
 #define TIM_DOORS       TIMER4   /* one-shot door open timer        */

@@ -1,21 +1,11 @@
 file(GLOB_RECURSE SRC_FILES  ${PROJECT_PATH}/*.c)
 
-set(MASTER_BOARD_SOURCES
-    ${PROJECT_PATH}/Master/main.c
-    ${PROJECT_PATH}/App/Master/MasterApp.c
-)
-
-set(SLAVE_BOARD_SOURCES
-    ${PROJECT_PATH}/Slave/main.c
-    ${PROJECT_PATH}/App/Slave/SlaveApp.c
-)
-
 if (NOT USE_HAL)
     list(FILTER SRC_FILES EXCLUDE REGEX ".*/(.*(build|STM32-base).*)/.*")
 else ()
     list(FILTER SRC_FILES EXCLUDE REGEX ".*/(.*(build).*)|STM32-base/.*")
     set(EXCLUDED_FILES
-#            "${PROJECT_PATH}/STM32-base-STM32Cube/HAL/${SERIES_FOLDER}/src/stm32f4xx_ll_utils.c"
+            "${PROJECT_PATH}/STM32-base-STM32Cube/HAL/${SERIES_FOLDER}/src/stm32f4xx_ll_utils.c"
             "${PROJECT_PATH}/STM32-base-STM32Cube/HAL/${SERIES_FOLDER}/src/stm32f4xx_ll_usb.c"
             "${PROJECT_PATH}/STM32-base-STM32Cube/HAL/${SERIES_FOLDER}/src/stm32f4xx_ll_usart.c"
             "${PROJECT_PATH}/STM32-base-STM32Cube/HAL/${SERIES_FOLDER}/src/stm32f4xx_ll_tim.c"
@@ -103,12 +93,5 @@ else ()
     list(REMOVE_ITEM SRC_FILES ${EXCLUDED_FILES})
 endif ()
 
-    list(REMOVE_ITEM SRC_FILES
-        ${PROJECT_PATH}/Master/main.c
-        ${PROJECT_PATH}/Slave/main.c
-        ${PROJECT_PATH}/App/Master/MasterApp.c
-        ${PROJECT_PATH}/App/Slave/SlaveApp.c
-    )
-
-    set(SHARED_SOURCE_LIST ${SRC_FILES}
+set(SOURCE_LIST ${SOURCE_LIST} ${SRC_FILES}
         ${PROJECT_PATH}/STM32-base-STM32Cube/CMSIS/${SERIES_FOLDER}/src/system_${SERIES_FOLDER}.c)

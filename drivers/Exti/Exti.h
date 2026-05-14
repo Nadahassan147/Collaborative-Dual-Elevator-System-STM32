@@ -1,3 +1,10 @@
+/**
+ * Exti.h
+ *
+ *  Created on: 5/16/2025
+ *  Author    : AbdallahDarwish
+ */
+
 #ifndef EXTI_H
 #define EXTI_H
 
@@ -26,18 +33,12 @@
 #define EXTI_PORT_B     1U
 #define EXTI_PORT_C     2U
 #define EXTI_PORT_D     3U
-#define EXTI_PORT_E     4U
 
 /*EdgeType*/
 #define EXTI_EDGE_RISING     0U
 #define EXTI_EDGE_FALLING    1U
 #define EXTI_EDGE_BOTH       2U
 
-/*Priority Levels - Lower number = Higher priority*/
-#define EXTI_PRIORITY_0      0U   /* Highest */
-#define EXTI_PRIORITY_1      1U
-#define EXTI_PRIORITY_2      2U
-#define EXTI_PRIORITY_3      3U   /* Lowest */
 
 typedef void (*ExtiCallback)(void);
 
@@ -46,7 +47,5 @@ void Exti_Init(uint8 LineNumber, uint8 PortName, uint8 EdgeType, ExtiCallback Ca
 void Exti_Enable(uint8 LineNumber);
 
 void Exti_Disable(uint8 LineNumber);
-
-void Exti_SetPriority(uint8 LineNumber, uint8 priority);
 
 #endif //EXTI_H

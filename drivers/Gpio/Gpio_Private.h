@@ -1,3 +1,10 @@
+/**
+ * Gpio_Private.h
+ *
+ *  Created on: 4/15/2025
+ *  Author    : AbdallahDarwish
+ */
+
 #ifndef GPIO_PRIVATE_H
 #define GPIO_PRIVATE_H
 
@@ -5,7 +12,8 @@
 #define GPIOB_BASE_ADDR    0x40020400
 #define GPIOC_BASE_ADDR    0x40020800
 #define GPIOD_BASE_ADDR    0x40020C00
-#define GPIOE_BASE_ADDR    0x40021000
+
+
 
 typedef struct {
     volatile uint32 GPIO_MODER;
@@ -19,5 +27,6 @@ typedef struct {
     volatile uint32 GPIO_AFRL;
     volatile uint32 GPIO_AFRH;
 } GpioType;
+
 
 #endif //GPIO_PRIVATE_H
