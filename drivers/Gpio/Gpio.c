@@ -1,25 +1,32 @@
-#include <Std_Types.h>
+
+
+#include "Std_Types.h"
 #include "Gpio.h"
 #include "Gpio_Private.h"
-#include "Bit_Operation.h"
+
+#define GPIO_REG(PORT_ID, REG_ID)          ((volatile uint32 *) ((PORT_ID) + (REG_ID)))
 
 uint32 addressMap[4] = {GPIOA_BASE_ADDR, GPIOB_BASE_ADDR, GPIOC_BASE_ADDR, GPIOD_BASE_ADDR};
 
 void Gpio_Init(uint8 PortName, uint8 PinNumber, uint8 PinMode, uint8 DefaultState) {
+
     uint8 addressIndex = PortName - GPIO_A;
+
     GpioType* gpioDevice = (GpioType*) addressMap[addressIndex];
 
-    SET_FIELD(gpioDevice->GPIO_MODER, (PinNumber * 2), 2, PinMode);
+    gpioDevice->GPIO_MODER  &= ~(0x03 << (PinNumber * 2));
+    gpioDevice->GPIO_MODER |= (PinMode << (PinNumber * 2));
 
     if (PinMode == GPIO_INPUT) {
-        SET_FIELD(gpioDevice->GPIO_PUPDR, (PinNumber * 2), 2, DefaultState);
+        gpioDevice->GPIO_PUPDR &= ~(0x03 << (PinNumber * 2));
+        gpioDevice->GPIO_PUPDR |= (DefaultState << (PinNumber * 2));
     } else {
-        if (DefaultState == 1) {
-            SET_BIT(gpioDevice->GPIO_OTYPER, PinNumber);
-        } else {
-            CLR_BIT(gpioDevice->GPIO_OTYPER, PinNumber);
-        }
+        gpioDevice->GPIO_OTYPER &= ~(0x1 << PinNumber);
+        gpioDevice->GPIO_OTYPER |= (DefaultState << (PinNumber));
     }
+
+    gpioDevice->GPIO_OSPEEDR |= (0x03 << (PinNumber * 2));
+
 }
 
 uint8 Gpio_WritePin(uint8 PortName, uint8 PinNumber, uint8 Data) {
@@ -27,24 +34,20 @@ uint8 Gpio_WritePin(uint8 PortName, uint8 PinNumber, uint8 Data) {
     uint8 addressIndex = PortName - GPIO_A;
     GpioType* gpioDevice = (GpioType*) addressMap[addressIndex];
 
-    uint8 pinMode = GET_FIELD(gpioDevice->GPIO_MODER, (PinNumber * 2), 2);
-
-    if (pinMode == GPIO_OUTPUT || pinMode == GPIO_AF) {
-        if (Data == 1) {
-            SET_BIT(gpioDevice->GPIO_ODR, PinNumber);
-        } else {
-            CLR_BIT(gpioDevice->GPIO_ODR, PinNumber);
-        }
+    if (((gpioDevice->GPIO_MODER & (0x03 << (PinNumber * 2))) >> (PinNumber * 2)) != GPIO_INPUT) {
+        gpioDevice->GPIO_ODR &= ~(0x1 << PinNumber);
+        gpioDevice->GPIO_ODR  |= (Data << PinNumber);
         status = OK;
     }
     return status;
 }
 
 uint8 Gpio_ReadPin(uint8 PortName, uint8 PinNum) {
+    uint8 data = 0;
     uint8 addressIndex = PortName - GPIO_A;
     GpioType* gpioDevice = (GpioType*) addressMap[addressIndex];
-
-    return GET_BIT(gpioDevice->GPIO_IDR, PinNum);
+    data = (gpioDevice->GPIO_IDR & (0x1 << PinNum)) >> PinNum;
+    return data;
 }
 
 void Gpio_SetAF(uint8 PortName, uint8 PinNumber, uint8 AF) {
@@ -52,9 +55,11 @@ void Gpio_SetAF(uint8 PortName, uint8 PinNumber, uint8 AF) {
     GpioType* gpioDevice = (GpioType*) addressMap[addressIndex];
 
     if (PinNumber < 8) {
-        SET_FIELD(gpioDevice->GPIO_AFRL, (PinNumber * 4), 4, AF);
+        gpioDevice->GPIO_AFRL &= ~((uint32)0x0F << (PinNumber * 4));
+        gpioDevice->GPIO_AFRL |=  ((uint32)AF   << (PinNumber * 4));
     } else {
-        uint8 pos= PinNumber - 8;
-        SET_FIELD(gpioDevice->GPIO_AFRH, ((pos) * 4), 4, AF);
+        uint8 pos = PinNumber - 8;
+        gpioDevice->GPIO_AFRH &= ~((uint32)0x0F << (pos * 4));
+        gpioDevice->GPIO_AFRH |=  ((uint32)AF   << (pos * 4));
     }
 }

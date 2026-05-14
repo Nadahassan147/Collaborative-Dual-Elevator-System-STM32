@@ -1,93 +1,30 @@
-/*
- * Spi.c  –  Full-Duplex SPI1 driver for the Dual-Elevator IPC link
- *
- * STM32F401xE @ 16 MHz HSI
- *
- * Pin assignments (SPI1):
- *   PA4  – CS    (Master drives LOW; Slave monitors via EXTI or GPIO poll)
- *   PB3  – SCK   (AF5)
- *   PB4  – MISO  (AF5)
- *   PB5  – MOSI  (AF5)
- *
- * Slave non-blocking strategy:
- *   - SPI1 RXNE interrupt fires after each byte received by the Slave.
- *   - A 8-byte state machine assembles the incoming frame.
- *   - The outgoing frame is pre-loaded into the TX shift register before
- *     the Master drives the first clock edge (Spi_SlavePreload).
- *   - A volatile flag (g_slave_rx_ready) tells the main loop new data arrived.
+/**
+ * Spi.c
  */
-
 #include "stm32f401xe.h"
-#include "Spi.h"
 #include "Gpio.h"
-#include "Rcc.h"
-#include "Nvic.h"
-#include "Std_Types.h"
-#include <stddef.h>
+#include "Spi.h"
 
-/* -----------------------------------------------------------------------
- * Internal state for the Slave ISR-driven receiver
- * ----------------------------------------------------------------------- */
-static volatile uint8  g_slave_rx_buf[SPI_PACKET_SIZE];
-static volatile uint8  g_slave_rx_idx   = 0;
-static volatile uint8  g_slave_rx_ready = 0;   /* set by ISR, cleared by app */
+/* --- Non-Blocking State Variables --- */
+static volatile uint8  *Master_TxBuf = 0;
+static volatile uint8  *Master_RxBuf = 0;
+static volatile uint8   Master_Len = 0;
+static volatile uint8   Master_TxIndex = 0;
+static volatile uint8   Master_RxIndex = 0;
+static volatile uint8   Master_Busy = 0;   
+static          SpiCallback Master_Callback = 0;
 
-/* TX packet the Slave wants to send – updated by Spi_SlavePreload */
-static volatile uint8  g_slave_tx_buf[SPI_PACKET_SIZE];
-static volatile uint8  g_slave_tx_idx   = 0;
+static volatile uint8  slaveTxShadow[SPI_PACKET_LEN] = {0};
+static volatile uint8  slaveRxBuf[SPI_PACKET_LEN] = {0};
+static volatile uint8  slaveRxDone[SPI_PACKET_LEN] = {0};
+static volatile uint8  slaveTxIndex = 0;
+static volatile uint8  slaveRxIndex = 0;
+static          SpiCallback Slave_Callback = 0;
+static uint8 s_isMaster = 0U;
 
-/* -----------------------------------------------------------------------
- * Checksum helpers
- * ----------------------------------------------------------------------- */
-static uint8 compute_checksum(const uint8 *data, uint8 len) {
-    uint8 cs = 0;
-    for (uint8 i = 0; i < len; i++) cs ^= data[i];
-    return cs;
-}
-
-void Spi_BuildPacket(SpiPacket *pkt, uint8 state, uint8 floor,
-                     uint8 target, uint8 dir, uint8 emergency) {
-    pkt->header      = SPI_PACKET_HEADER;
-    pkt->state       = state;
-    pkt->currentFloor= floor;
-    pkt->targetFloor = target;
-    pkt->direction   = dir;
-    pkt->emergency   = emergency;
-    pkt->reserved    = 0;
-    pkt->checksum    = compute_checksum((const uint8 *)pkt, SPI_PACKET_SIZE - 1);
-}
-
-uint8 Spi_ValidPacket(const SpiPacket *pkt) {
-    if (pkt->header != SPI_PACKET_HEADER) return 0;
-    uint8 cs = compute_checksum((const uint8 *)pkt, SPI_PACKET_SIZE - 1);
-    return (cs == pkt->checksum) ? 1U : 0U;
-}
-
-/* -----------------------------------------------------------------------
- * CS pin (PA4, active-low, driven by Master only)
- * ----------------------------------------------------------------------- */
-void Spi_CS_Assert(void) {
-    /* Clear PA4 */
-    GPIOA->BSRR = (1UL << (4 + 16));
-}
-
-void Spi_CS_Deassert(void) {
-    /* Set PA4 */
-    GPIOA->BSRR = (1UL << 4);
-}
-
-/* -----------------------------------------------------------------------
- * Spi1_Init  –  configures SPI1, GPIO, and (for Slave) enables RXNE IRQ
- * ----------------------------------------------------------------------- */
+/* --- Your Original Initialization --- */
 void Spi1_Init(uint8 MasterSlave, uint8 ClkPol, uint8 ClkPhase) {
-
-    /* ── Clock enables ─────────────────────────────────────────────── */
-    Rcc_Enable(RCC_GPIOA);
-    Rcc_Enable(RCC_GPIOB);
-    Rcc_Enable(RCC_SPI1);
-    Rcc_Enable(RCC_SYSCFG);
-
-    /* ── SCK / MOSI / MISO  (PB3, PB4, PB5, AF5) ───────────────────── */
+    /* MISO, MOSI, SCK Pins */
     Gpio_Init(GPIO_B, 3, GPIO_AF, GPIO_PUSH_PULL);
     Gpio_Init(GPIO_B, 4, GPIO_AF, GPIO_PUSH_PULL);
     Gpio_Init(GPIO_B, 5, GPIO_AF, GPIO_PUSH_PULL);
@@ -95,160 +32,153 @@ void Spi1_Init(uint8 MasterSlave, uint8 ClkPol, uint8 ClkPhase) {
     Gpio_SetAF(GPIO_B, 4, GPIO_AF5);
     Gpio_SetAF(GPIO_B, 5, GPIO_AF5);
 
-
-
-    /* ── CS pin ─────────────────────────────────────────────────────── */
     if (MasterSlave == SPI_MASTER) {
-        /* PA4 → output, start HIGH (de-asserted) */
-        Gpio_Init(GPIO_A, 4, GPIO_OUTPUT, GPIO_PUSH_PULL);
-        Spi_CS_Deassert();
+        /* Master ignores its own hardware NSS so we can toggle PA4 manually */
+        SPI1->CR1 |= (1U << SPI_CR1_SSM_Pos);
+        SPI1->CR1 |= (1U << SPI_CR1_SSI_Pos);
     } else {
-        /* PA4 → input with pull-up (monitored by Slave) */
-        Gpio_Init(GPIO_A, 4, GPIO_INPUT, GPIO_PULL_UP);
+        /* Slave uses Hardware NSS. Map Slave PA4 to SPI1_NSS (AF5) */
+        /* Using direct registers here to guarantee it configures correctly */
+        GPIOA->MODER &= ~(3U << (4 * 2));
+        GPIOA->MODER |=  (2U << (4 * 2)); /* Alternate Function */
+        GPIOA->AFR[0] &= ~(0xFU << (4 * 4));
+        GPIOA->AFR[0] |=  (5U << (4 * 4)); /* AF5 */
+        
+        SPI1->CR1 &= ~(1U << SPI_CR1_SSM_Pos); /* Enable Hardware NSS */
     }
 
-    /* ── SPI1 CR1 ────────────────────────────────────────────────────── */
-    SPI1->CR1 = 0;
+    /* Master/Slave Mode */
+    SPI1->CR1 &= ~(1U << SPI_CR1_MSTR_Pos);
+    SPI1->CR1 |= (MasterSlave << SPI_CR1_MSTR_Pos);
 
-    /* Software slave management – Master sets SSI=1 internally */
-    SPI1->CR1 |= SPI_CR1_SSM;
-    if (MasterSlave == SPI_MASTER) SPI1->CR1 |= SPI_CR1_SSI;
+    /* Clock Polarity & Phase */
+    SPI1->CR1 &= ~(1U << SPI_CR1_CPOL_Pos);
+    SPI1->CR1 |= (ClkPol << SPI_CR1_CPOL_Pos);
 
-    /* Master / Slave */
-    if (MasterSlave == SPI_MASTER) SPI1->CR1 |= SPI_CR1_MSTR;
+    SPI1->CR1 &= ~(1U << SPI_CR1_CPHA_Pos);
+    SPI1->CR1 |= (ClkPhase << SPI_CR1_CPHA_Pos);
 
-    /* CPOL / CPHA */
-    if (ClkPol   == SPI_IDLE_HIGH)           SPI1->CR1 |= SPI_CR1_CPOL;
-    if (ClkPhase == SPI_SAMPLE_SECOND_TRANSITION) SPI1->CR1 |= SPI_CR1_CPHA;
+    /* Slow Baud Rate for Proteus Interrupts (fPCLK/256) */
+    SPI1->CR1 |= (0x7U << SPI_CR1_BR_Pos);
 
-    /* Baud rate: fPCLK2 (84 MHz on F401) / 32 ≈ 2.6 MHz  → BR[2:0] = 100 */
-    /* With 16 MHz HSI: fPCLK2 = 16 MHz / 16 = 1 MHz  → BR = 011 (div8)  */
-    SPI1->CR1 &= ~SPI_CR1_BR;
-    SPI1->CR1 |=  (0x2 << SPI_CR1_BR_Pos);   /* div8 → 2 MHz @ 16 MHz  */
+    /* Enable SPI */
+    SPI1->CR1 |= (1U << SPI_CR1_SPE_Pos);
 
-    /* 8-bit data frame (default), MSB first (default) */
-
-    /* ── Slave: enable RXNE interrupt ──────────────────────────────── */
-    if (MasterSlave == SPI_SLAVE) {
-        SPI1->CR2 |= SPI_CR2_RXNEIE;
-        Nvic_EnableIrq(35);   /* SPI1_IRQn = 35 on F401 */
-    }
-
-    /* ── Enable SPI ─────────────────────────────────────────────────── */
-    SPI1->CR1 |= SPI_CR1_SPE;
+    s_isMaster = MasterSlave;
 }
-uint8 Spi1_TransmitReceiveByte(uint8 TxData, uint8 *RxData) {
-    uint32 timeout;
 
-    /* Wait for TX buffer empty */
-    timeout = 1000000UL;
-    while (!(SPI1->SR & SPI_SR_TXE) && --timeout);
-    if (timeout == 0) return SPI_NOK;
-
+/* --- Your Original Blocking Transfer --- */
+uint8 Spi1_TransmitReceiveByte(uint8 TxData, uint8* RxData) {
+  if (SPI1->SR & (1 << SPI_SR_TXE_Pos)) {
     SPI1->DR = TxData;
+    while (SPI1->SR & (1 << SPI_SR_BSY_Pos));
+    *RxData = SPI1->DR;
+    return SPI_OK;
+  }
+  return SPI_NOK;
+}
 
-    /* Wait for RX buffer not-empty (byte clocked in) */
-    timeout = 1000000UL;
-    while (!(SPI1->SR & SPI_SR_RXNE) && --timeout);
-    if (timeout == 0) return SPI_NOK;
+/* --- NEW: Master Non-Blocking Function --- */
+uint8 Spi1_MasterTransferAsync(uint8 *txBuf, uint8 *rxBuf, uint8 len, SpiCallback Callback) {
+    if (Master_Busy) return SPI_NOK;   
 
-    *RxData = (uint8)SPI1->DR;
+    Master_TxBuf = txBuf;
+    Master_RxBuf = rxBuf;
+    Master_Len = len;
+    Master_TxIndex = 0;
+    Master_RxIndex = 0;
+    Master_Callback = Callback;
+    Master_Busy = 1;
+
+    /* Enable SPI Interrupt in NVIC (Position 35) */
+    NVIC->ISER[1] |= (1U << (35U % 32U));
+
+    /* Enable RX Interrupt */
+    SPI1->CR2 |= SPI_CR2_RXNEIE;
+
+    /* Kick off the first byte to trigger TXE */
+    Master_TxIndex = 1;
+    SPI1->DR = txBuf[0];          
+    SPI1->CR2 |= SPI_CR2_TXEIE;
+
 
     return SPI_OK;
 }
 
-/* -----------------------------------------------------------------------
- * Master: 8-byte full-duplex exchange  (blocking per byte, non-blocking frame)
- * ----------------------------------------------------------------------- */
-uint8 Spi_MasterExchange(const SpiPacket *txPkt, SpiPacket *rxPkt) {
-    const uint8 *tx = (const uint8 *)txPkt;
-    uint8       *rx = (uint8 *)rxPkt;
-
-    Spi_CS_Assert();
-
-    for (uint8 i = 0; i < SPI_PACKET_SIZE; i++) {
-        /* Wait for TX buffer empty */
-        uint32 timeout = 1000000UL;
-        while (!(SPI1->SR & SPI_SR_TXE) && --timeout);
-        if (timeout == 0) { Spi_CS_Deassert(); return SPI_NOK; }
-
-        SPI1->DR = tx[i];
-
-        /* Wait for RX buffer not-empty (byte transferred) */
-        timeout = 1000000UL;
-        while (!(SPI1->SR & SPI_SR_RXNE) && --timeout);
-        if (timeout == 0) { Spi_CS_Deassert(); return SPI_NOK; }
-
-        rx[i] = (uint8)SPI1->DR;
-    }
-
-    /* Wait until not busy */
-    while (SPI1->SR & SPI_SR_BSY);
-    Spi_CS_Deassert();
-
-    return Spi_ValidPacket(rxPkt) ? SPI_OK : SPI_NOK;
-}
-
-/* -----------------------------------------------------------------------
- * Slave: pre-load the TX buffer so the first byte is ready before Master clocks
- * ----------------------------------------------------------------------- */
-void Spi_SlavePreload(const SpiPacket *txPkt) {
-    /* Enter critical section */
+/* --- NEW: Slave Non-Blocking Functions --- */
+void Spi1_SlavePreload(uint8 *txBuf, uint8 len) {
     __disable_irq();
-    const uint8 *src = (const uint8 *)txPkt;
-    for (uint8 i = 0; i < SPI_PACKET_SIZE; i++) {
-        g_slave_tx_buf[i] = src[i];
+    for (uint8 i = 0; i < len; i++) {
+        slaveTxShadow[i] = txBuf[i];
     }
-    g_slave_tx_idx = 0;
-    /* Pre-stuff first byte into DR */
-    SPI1->DR = g_slave_tx_buf[0];
+    slaveTxIndex = 1;         
+    slaveRxIndex = 0;
+    
+    /* Load first byte immediately so it's ready when master clocks */
+    SPI1->DR = slaveTxShadow[0];
+
+    /* Enable TX interrupt to queue the rest */
     SPI1->CR2 |= SPI_CR2_TXEIE;
     __enable_irq();
 }
 
-/* -----------------------------------------------------------------------
- * Slave: poll from main loop – returns SPI_OK + fills rxPkt if frame ready
- * ----------------------------------------------------------------------- */
-uint8 Spi_SlaveGetRx(SpiPacket *rxPkt) {
-    if (!g_slave_rx_ready) return SPI_NOK;
-
-    __disable_irq();
-    uint8 *dst = (uint8 *)rxPkt;
-    for (uint8 i = 0; i < SPI_PACKET_SIZE; i++) {
-        dst[i] = g_slave_rx_buf[i];
-    }
-    g_slave_rx_ready = 0;
-    __enable_irq();
-
-    return Spi_ValidPacket(rxPkt) ? SPI_OK : SPI_NOK;
+void Spi1_SlaveEnableRx(SpiCallback Callback) {
+    Slave_Callback = Callback;
+    NVIC->ISER[1] |= (1U << (35U % 32U));
+    SPI1->CR2 |= SPI_CR2_RXNEIE;
 }
 
-/* -----------------------------------------------------------------------
- * SPI1 ISR  –  Slave receive + transmit handler
- * ----------------------------------------------------------------------- */
-void SPI1_IRQHandler(void) {
-    /* ── RX: byte received from Master ─────────────────────────────── */
-    if (SPI1->SR & SPI_SR_RXNE) {
-        uint8 byte = (uint8)SPI1->DR;   /* reading DR clears RXNE */
-
-        if (g_slave_rx_idx < SPI_PACKET_SIZE) {
-            g_slave_rx_buf[g_slave_rx_idx++] = byte;
-        }
-
-        if (g_slave_rx_idx >= SPI_PACKET_SIZE) {
-            g_slave_rx_idx   = 0;
-            g_slave_rx_ready = 1;
-        }
+void Spi1_SlaveGetRxBuffer(uint8 *out) {
+    __disable_irq();
+    for (uint8 i = 0; i < SPI_PACKET_LEN; i++) {
+        out[i] = slaveRxDone[i];
     }
+    __enable_irq();
+}
 
-    /* ── TX: Master wants next byte ─────────────────────────────────── */
-    if (SPI1->SR & SPI_SR_TXE) {
-        g_slave_tx_idx++;
-        if (g_slave_tx_idx < SPI_PACKET_SIZE) {
-            SPI1->DR = g_slave_tx_buf[g_slave_tx_idx];
-        } else {
-            /* Disable TXE interrupt until next Spi_SlavePreload call */
-            SPI1->CR2 &= ~SPI_CR2_TXEIE;
+/* --- NEW: The Interrupt Service Routine --- */
+void SPI1_IRQHandler(void) {
+    uint32 sr = SPI1->SR;
+
+    if (s_isMaster) {
+        if (Master_Busy) {
+            if ((sr & SPI_SR_TXE) && (SPI1->CR2 & SPI_CR2_TXEIE)) {
+                if (Master_TxIndex < Master_Len) {
+                    SPI1->DR = Master_TxBuf[Master_TxIndex];
+                    Master_TxIndex++;
+                } else {
+                    SPI1->CR2 &= ~SPI_CR2_TXEIE;
+                }
+            }
+            if (sr & SPI_SR_RXNE) {
+                Master_RxBuf[Master_RxIndex] = (uint8)SPI1->DR;
+                Master_RxIndex++;
+                if (Master_RxIndex >= Master_Len) {
+                    SPI1->CR2 &= ~(SPI_CR2_RXNEIE | SPI_CR2_TXEIE);
+                    Master_Busy = 0;
+                    if (Master_Callback) Master_Callback();
+                }
+            }
+        }
+    } else {
+        if ((sr & SPI_SR_TXE) && (SPI1->CR2 & SPI_CR2_TXEIE)) {
+            if (slaveTxIndex < SPI_PACKET_LEN) {
+                SPI1->DR = slaveTxShadow[slaveTxIndex];
+                slaveTxIndex++;
+            } else {
+                SPI1->CR2 &= ~SPI_CR2_TXEIE;
+            }
+        }
+        if (sr & SPI_SR_RXNE) {
+            slaveRxBuf[slaveRxIndex] = (uint8)SPI1->DR;
+            slaveRxIndex++;
+            if (slaveRxIndex >= SPI_PACKET_LEN) {
+                for (uint8 i = 0; i < SPI_PACKET_LEN; i++) {
+                    slaveRxDone[i] = slaveRxBuf[i];
+                }
+                slaveRxIndex = 0;
+                if (Slave_Callback) Slave_Callback();
+            }
         }
     }
 }

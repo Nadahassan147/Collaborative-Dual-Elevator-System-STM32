@@ -1,3 +1,5 @@
+
+
 #ifndef USART_H
 #define USART_H
 
@@ -12,6 +14,9 @@ uint8 Usart1_TransmitByte(uint8 Byte);
 uint8 Usart1_ReceiveByte(void);
 
 void Usart1_TransmitString(const char* Str);
+
+/* DMA completion hook used by DMA2_Stream2_IRQHandler(). */
+void Usart1_HandleDMA(void);
 
 /*
  * Non‑blocking read of a single byte.

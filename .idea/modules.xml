@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/finalproject-collaborative-dual-elevator-system-over-spi-ipc-sbe27-embedded-spring26-team-08.iml" filepath="$PROJECT_DIR$/.idea/finalproject-collaborative-dual-elevator-system-over-spi-ipc-sbe27-embedded-spring26-team-08.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/final-embedded.iml" filepath="$PROJECT_DIR$/.idea/final-embedded.iml" />
     </modules>
   </component>
 </project>
